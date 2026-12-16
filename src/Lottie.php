@@ -7,11 +7,11 @@ namespace Pam\Native\Lottie;
 use Closure;
 use InvalidArgumentException;
 use Pam\Native\Element;
-use Pam\Native\Internal\Wire;
 use Pam\Native\Lottie\Internal\FileSource;
 use Pam\Native\Renderable;
 use Pam\Native\Style;
 use Pam\Native\UI\CustomView;
+use Pam\Native\UI\ViewEvent;
 
 /**
  * Native Lottie animation rendered by the `lottie.view` host view
@@ -265,26 +265,25 @@ final class Lottie implements Renderable
         }
         $handlers = $this->handlers;
 
-        return $view->onNativeEvent(static function (string $payload) use ($handlers): void {
-            self::dispatch(Wire::decodeMap($payload), $handlers);
+        return $view->onViewEvent(static function (ViewEvent $event) use ($handlers): void {
+            self::dispatch($event, $handlers);
         });
     }
 
     /**
      * @internal
-     * @param array<string, mixed> $values
      * @param array<int, Closure> $handlers
      */
-    public static function dispatch(array $values, array $handlers): void
+    public static function dispatch(ViewEvent $event, array $handlers): void
     {
-        $kind = LottieEventKind::tryFrom((int) ($values['event'] ?? 0));
+        $kind = LottieEventKind::tryFrom($event->int('event'));
         $handler = $kind === null ? null : ($handlers[$kind->value] ?? null);
         if ($handler === null) {
             return;
         }
         match ($kind) {
-            LottieEventKind::Loaded => $handler((float) ($values['durationMs'] ?? 0)),
-            LottieEventKind::Failed => $handler((string) ($values['message'] ?? '')),
+            LottieEventKind::Loaded => $handler($event->float('durationMs')),
+            LottieEventKind::Failed => $handler($event->string('message')),
             LottieEventKind::Finished => $handler(),
         };
     }

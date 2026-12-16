@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Native view events are decoded with the public `Pam\Native\UI\ViewEvent`
+  API (`CustomView::onViewEvent()`) instead of the core's internal wire
+  decoder, so a refactor inside PAM Native no longer breaks the plugin.
+  Unchanged for apps: `onLoad()`, `onError()` and `onFinish()` receive the
+  same values. Requires PAM Native 1.59 or later.
+
 ## 0.1.1 - 2026-11-17
 
 - Android 7.0/7.1 support: the plugin declares minSdk 24 and every newer Android API it uses has a version check and fallback. Requires PAM Native 1.53.1 or later.
