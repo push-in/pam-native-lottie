@@ -6,7 +6,7 @@
   API (`CustomView::onViewEvent()`) instead of the core's internal wire
   decoder, so a refactor inside PAM Native no longer breaks the plugin.
   Unchanged for apps: `onLoad()`, `onError()` and `onFinish()` receive the
-  same values. Requires PAM Native 1.59 or later.
+  same values. Requires PAM Native 1.59.2 or later.
 
 ## 0.1.1 - 2026-11-17
 
