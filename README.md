@@ -57,7 +57,7 @@ More: [`examples/EmojiTile.php`](examples/EmojiTile.php) (a picker tile that ani
 | --- | --- | --- |
 | Android | API 24+ | lottie-android 6.6.0, `RenderMode.HARDWARE` |
 | iOS | 15.0+ | lottie-ios 4.5 via `lottie-spm`, QuartzCore, UIKit |
-| PAM Native | 1.53.1 to < 2.0.0 | From `pam-native.plugin.json`; PHP 8.5+ |
+| PAM Native | 1.60.0 to < 2.0.0 | From `pam-native.plugin.json`; PHP 8.5+ |
 
 <a id="requirements"></a>
 ## <picture><img src=".github/assets/icons/shield.svg" width="22" height="22" alt=""></picture> Permissions and requirements

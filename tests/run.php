@@ -14,7 +14,9 @@ use Pam\Native\Lottie\LottieEventKind;
 use Pam\Native\Lottie\LottiePluginProvider;
 use Pam\Native\Lottie\LottieResizeMode;
 use Pam\Native\Lottie\LottieSourceKind;
+use Pam\Native\EventKind;
 use Pam\Native\TemplateRegistry;
+use Pam\Native\UI\ViewEvent;
 
 $tests = [];
 $test = static function (string $name, Closure $body) use (&$tests): void {
@@ -102,23 +104,43 @@ $test('playback, speed, resize, progress and fallback props', static function ()
     $throws(static fn () => Lottie::url('https://x.dev/a.json')->fallback(str_repeat('x', 65)), 'long fallback');
 });
 
-$test('native events dispatch to the matching handler only', static function () use ($assert): void {
-    $seen = [];
-    $handlers = [
-        LottieEventKind::Loaded->value => static function (float $ms) use (&$seen): void { $seen[] = "loaded:{$ms}"; },
-        LottieEventKind::Failed->value => static function (string $message) use (&$seen): void { $seen[] = "failed:{$message}"; },
-        LottieEventKind::Finished->value => static function () use (&$seen): void { $seen[] = 'finished'; },
-    ];
-    Lottie::dispatch(['event' => 1, 'durationMs' => 1000], $handlers);
-    Lottie::dispatch(['event' => 2, 'message' => 'HTTP 404'], $handlers);
-    Lottie::dispatch(['event' => 3], $handlers);
-    Lottie::dispatch(['event' => 9], $handlers);
-    Lottie::dispatch(['event' => 3], []);
-    $assert($seen === ['loaded:1000', 'failed:HTTP 404', 'finished'], implode(',', $seen));
-    $assert(Lottie::url('https://x.dev/a.json')->onFinish(static fn () => null)->hostProperties()['events'] === true, 'events flag');
-});
-
 if ($frameworkLoaded) {
+    $test('native events dispatch to the matching handler only', static function () use ($assert): void {
+        $seen = [];
+        $handlers = [
+            LottieEventKind::Loaded->value => static function (float $ms) use (&$seen): void { $seen[] = "loaded:{$ms}"; },
+            LottieEventKind::Failed->value => static function (string $message) use (&$seen): void { $seen[] = "failed:{$message}"; },
+            LottieEventKind::Finished->value => static function () use (&$seen): void { $seen[] = 'finished'; },
+        ];
+        Lottie::dispatch(ViewEvent::fromValues(['event' => 1, 'durationMs' => 1000.5]), $handlers);
+        Lottie::dispatch(ViewEvent::fromValues(['event' => 2, 'message' => 'HTTP 404']), $handlers);
+        Lottie::dispatch(ViewEvent::fromValues(['event' => 3]), $handlers);
+        Lottie::dispatch(ViewEvent::fromValues(['event' => 9]), $handlers);
+        Lottie::dispatch(ViewEvent::fromValues(['event' => 3]), []);
+        Lottie::dispatch(ViewEvent::fromValues(['event' => '1']), $handlers);
+        $assert($seen === ['loaded:1000.5', 'failed:HTTP 404', 'finished'], implode(',', $seen));
+        $assert(Lottie::url('https://x.dev/a.json')->onFinish(static fn () => null)->hostProperties()['events'] === true, 'events flag');
+    });
+
+    $test('the view decodes what the native view emits before the handler runs', static function () use ($assert): void {
+        $failures = [];
+        $element = Lottie::url('https://x.dev/a.json')
+            ->onError(static function (string $message) use (&$failures): void { $failures[] = $message; })
+            ->toElement();
+        $native = $element->events()[EventKind::Native->value] ?? null;
+        $assert($native instanceof Closure, 'native event handler');
+        // Stands in for the Kotlin/Swift WireMap.encode of the view's emit.
+        $native(\Pam\Native\Internal\Wire::map(['event' => 2, 'message' => 'HTTP 404']));
+        $assert($failures === ['HTTP 404'], implode(',', $failures));
+        $rejected = false;
+        try {
+            $native("\x01\x00");
+        } catch (InvalidArgumentException) {
+            $rejected = true;
+        }
+        $assert($rejected && $failures === ['HTTP 404'], 'a malformed payload never reaches the handler');
+    });
+
     $test('renders a lottie.view custom view with layout and accessibility', static function () use ($assert): void {
         $element = Lottie::url('https://x.dev/a.json')->size(116)->accessibilityLabel('Emoji animado')
             ->onLoad(static fn (float $_ms) => null)->toElement();
