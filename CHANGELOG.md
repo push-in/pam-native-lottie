@@ -2,11 +2,19 @@
 
 ## Unreleased
 
+### Changed
+
 - Native view events are decoded with the public `Pam\Native\UI\ViewEvent`
   API (`CustomView::onViewEvent()`) instead of the core's internal wire
   decoder, so a refactor inside PAM Native no longer breaks the plugin.
   Unchanged for apps: `onLoad()`, `onError()` and `onFinish()` receive the
-  same values. Requires PAM Native 1.59.2 or later.
+  same values. Requires PAM Native 1.60.0 or later.
+
+### Documentation
+
+- README: the PAM Native row of the requirements table shows the range of
+  `pam-native.plugin.json`. It said 1.0.0 to < 2.0.0, so a project on an older core read that the
+  plugin was compatible and Composer and `pam` refused it (push-in/pam-team#147).
 
 ## 0.1.1 - 2026-11-17
 
