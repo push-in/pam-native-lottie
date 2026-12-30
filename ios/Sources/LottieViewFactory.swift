@@ -93,12 +93,9 @@ final class LottieLoader {
     private let cache = LottieLRU<LottieAnimation>(maxEntries: LottieLoader.maxEntries, maxBytes: LottieLoader.maxBytes)
     private let inFlight = LottieInFlight<LottieLoad>()
     private let decodeQueue = DispatchQueue(label: "dev.pam.lottie.decode", qos: .utility, attributes: .concurrent)
-    private let session: URLSession = {
-        let configuration = URLSessionConfiguration.default
-        configuration.timeoutIntervalForRequest = 15
-        configuration.httpMaximumConnectionsPerHost = 2
-        return URLSession(configuration: configuration)
-    }()
+    /// Bounded while it downloads (`maxJsonBytes`), 15 s without data, 30 s in all.
+    private let downloads = LottieDownloads(
+        limit: LottieLoader.maxJsonBytes, requestTimeout: 15, resourceTimeout: 30, maxConnectionsPerHost: 2)
 
     func cached(_ key: String) -> LottieAnimation? { cache[key] }
 
@@ -119,21 +116,20 @@ final class LottieLoader {
         }
         switch scheme {
         case "http", "https":
-            session.dataTask(with: url) { [weak self] data, response, error in
+            downloads.fetch(url) { [weak self] outcome in
                 guard let self else { return }
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 200
-                if let data, error == nil, (200...299).contains(status), data.count <= Self.maxJsonBytes {
+                switch outcome {
+                case let .data(data):
                     self.decode(key: key, data: data)
-                } else {
-                    let message = error?.localizedDescription ?? (status >= 300 ? "HTTP \(status)" : "Lottie JSON too large.")
+                case let .failed(message):
                     DispatchQueue.main.async { self.finish(key, .failed(message)) }
                 }
-            }.resume()
+            }
         case "file", "asset":
             let path = scheme == "file" ? url.path : Bundle.main.path(forResource: (url.host ?? "") + url.path, ofType: nil) ?? ""
             decodeQueue.async { [weak self] in
                 guard let self else { return }
-                guard let data = FileManager.default.contents(atPath: path), data.count <= Self.maxJsonBytes else {
+                guard let data = lottieReadFile(atPath: path, limit: Self.maxJsonBytes) else {
                     DispatchQueue.main.async { self.finish(key, .failed("Lottie file could not be read.")) }
                     return
                 }

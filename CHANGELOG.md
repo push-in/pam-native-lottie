@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Security
+
+- iOS: the 2 MiB cap on a Lottie JSON applies while it downloads or is read from a `file://` URL.
+  Before, the whole response or file was loaded into memory and measured afterwards, so a URL that
+  answered with a few GB made the app run out of memory every time it showed the animation. A
+  response that announces more than 2 MiB is cancelled before its body.
+- iOS and Android: a download ends 30 s after it started. The 15 s timeout only counted silence,
+  so a response that sent a byte now and then held one of the two connections to its host (iOS) or
+  loader threads (Android) for ever, and the animations queued behind it never loaded.
+
 ### Changed
 
 - Native view events are decoded with the public `Pam\Native\UI\ViewEvent`

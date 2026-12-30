@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// `LottieSourceKind` / `LottieResizeMode` / `LottieEventKind` of the IDL (integers from 1).
 enum LottieIdl {
@@ -131,3 +134,132 @@ func lottieColor(_ value: String) -> (Double, Double, Double, Double)? {
 
 /// Estimated retained size of a parsed animation (the JSON dominates).
 func lottieAnimationBytes(jsonLength: Int) -> Int { jsonLength * 2 + 4_096 }
+
+/// The bytes of a file, or nil when it cannot be read or holds more than
+/// `limit` bytes: at most `limit + 1` bytes are read.
+func lottieReadFile(atPath path: String, limit: Int) -> Data? {
+    guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+    defer { try? handle.close() }
+    do {
+        let data = try handle.read(upToCount: limit + 1) ?? Data()
+        return data.count <= limit ? data : nil
+    } catch {
+        return nil
+    }
+}
+
+/// Downloads that keep at most `limit` bytes: a response that announces more
+/// (`Content-Length`) or sends more is cancelled as it arrives, instead of
+/// being loaded whole and measured afterwards. `resourceTimeout` bounds the
+/// whole download, so a response that trickles in cannot hold a connection
+/// forever: the session's own resource timeout, and a deadline of its own
+/// that cancels the task (Linux's URLSession does not apply the former).
+/// Thread-safe (state under `lock`); completions run on the session's
+/// delegate queue.
+final class LottieDownloads: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    enum Outcome {
+        case data(Data)
+        case failed(String)
+    }
+
+    static let tooLarge = "Lottie JSON too large."
+    static let timedOut = "Lottie download timed out."
+
+    private struct Transfer {
+        var data = Data()
+        var failure: String?
+        let completion: (Outcome) -> Void
+    }
+
+    let limit: Int
+    private let resourceTimeout: TimeInterval
+    private let lock = NSLock()
+    private var transfers: [Int: Transfer] = [:]
+    private var session: URLSession!
+
+    init(limit: Int, requestTimeout: TimeInterval, resourceTimeout: TimeInterval, maxConnectionsPerHost: Int) {
+        self.limit = limit
+        self.resourceTimeout = resourceTimeout
+        super.init()
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = requestTimeout
+        configuration.timeoutIntervalForResource = resourceTimeout
+        configuration.httpMaximumConnectionsPerHost = maxConnectionsPerHost
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
+    }
+
+    func fetch(_ url: URL, completion: @escaping (Outcome) -> Void) {
+        let task = session.dataTask(with: url)
+        lock.lock()
+        transfers[task.taskIdentifier] = Transfer(completion: completion)
+        lock.unlock()
+        task.resume()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + resourceTimeout) { [weak self, weak task] in
+            guard let self, let task else { return }
+            self.lock.lock()
+            let running = self.transfers[task.taskIdentifier] != nil
+            self.lock.unlock()
+            if running { self.fail(task, Self.timedOut) }
+        }
+    }
+
+    /// Marks the transfer failed and cancels it; the completion runs once the task ends.
+    private func fail(_ task: URLSessionTask, _ message: String) {
+        lock.lock()
+        if transfers[task.taskIdentifier]?.failure == nil {
+            transfers[task.taskIdentifier]?.failure = message
+            transfers[task.taskIdentifier]?.data = Data()
+        }
+        lock.unlock()
+        task.cancel()
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+        if !(200...299).contains(status) {
+            fail(dataTask, "HTTP \(status)")
+            completionHandler(.cancel)
+        } else if response.expectedContentLength > Int64(limit) {
+            fail(dataTask, Self.tooLarge)
+            completionHandler(.cancel)
+        } else {
+            completionHandler(.allow)
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        lock.lock()
+        guard var transfer = transfers[dataTask.taskIdentifier], transfer.failure == nil else {
+            lock.unlock()
+            return
+        }
+        if transfer.data.count + data.count > limit {
+            transfer.data = Data()
+            transfer.failure = Self.tooLarge
+            transfers[dataTask.taskIdentifier] = transfer
+            lock.unlock()
+            dataTask.cancel()
+            return
+        }
+        transfer.data.append(data)
+        transfers[dataTask.taskIdentifier] = transfer
+        lock.unlock()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.lock()
+        let transfer = transfers.removeValue(forKey: task.taskIdentifier)
+        lock.unlock()
+        guard let transfer else { return }
+        if let failure = transfer.failure {
+            transfer.completion(.failed(failure))
+        } else if let error {
+            transfer.completion(.failed(error.localizedDescription))
+        } else {
+            transfer.completion(.data(transfer.data))
+        }
+    }
+}

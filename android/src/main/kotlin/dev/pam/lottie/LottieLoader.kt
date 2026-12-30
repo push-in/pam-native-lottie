@@ -6,7 +6,6 @@ import android.os.Looper
 import androidx.core.net.toUri
 import com.airbnb.lottie.LottieComposition
 import com.airbnb.lottie.LottieCompositionFactory
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -34,6 +33,7 @@ internal object LottieLoader {
     const val MAX_JSON_BYTES = 2 * 1024 * 1024
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 15_000
+    private const val DOWNLOAD_TIMEOUT_MS = 30_000L
 
     private val cache = LottieLru<LottieComposition>(MAX_ENTRIES, MAX_BYTES)
     private val inFlight = LottieInFlight<LottieLoad>()
@@ -84,8 +84,8 @@ internal object LottieLoader {
         val uri = source.toUri()
         return when (uri.scheme?.lowercase()) {
             "http", "https" -> download(source)
-            "file" -> File(requireNotNull(uri.path) { "Invalid file URL." }).inputStream().use(::readBounded)
-            "asset" -> context.assets.open((uri.host.orEmpty() + uri.path.orEmpty()).trimStart('/')).use(::readBounded)
+            "file" -> File(requireNotNull(uri.path) { "Invalid file URL." }).inputStream().use(::readLocal)
+            "asset" -> context.assets.open((uri.host.orEmpty() + uri.path.orEmpty()).trimStart('/')).use(::readLocal)
             else -> throw IllegalArgumentException("Unsupported Lottie URL scheme.")
         }
     }
@@ -100,21 +100,11 @@ internal object LottieLoader {
             val status = connection.responseCode
             if (status !in 200..299) throw IllegalStateException("HTTP $status")
             if (connection.contentLengthLong > MAX_JSON_BYTES) throw IllegalStateException("Lottie JSON too large.")
-            return connection.inputStream.use(::readBounded)
+            return connection.inputStream.use { lottieReadBounded(it, MAX_JSON_BYTES, DOWNLOAD_TIMEOUT_MS) }
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun readBounded(input: InputStream): String {
-        val output = ByteArrayOutputStream()
-        val buffer = ByteArray(16 * 1024)
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            output.write(buffer, 0, read)
-            if (output.size() > MAX_JSON_BYTES) throw IllegalStateException("Lottie JSON too large.")
-        }
-        return output.toString(Charsets.UTF_8.name())
-    }
+    private fun readLocal(input: InputStream): String = lottieReadBounded(input, MAX_JSON_BYTES, DOWNLOAD_TIMEOUT_MS)
 }
