@@ -29,6 +29,8 @@
   shows the first frame.
 - Process-wide composition LRU: 32 entries / 12 MiB (estimated as 2× the JSON size); half kept on
   `TRIM_MEMORY_RUNNING_LOW`, emptied in background / on iOS memory warnings.
-- Downloads: 2 MiB cap, 10 s connect / 15 s read, two low-priority threads; one load per key.
+- Downloads and files: 2 MiB cap, applied while the bytes arrive (a larger response is cancelled,
+  not loaded and measured); 10 s connect (Android), 15 s without data and 30 s in all; two
+  low-priority threads; one load per key.
 - Animate only what is on screen: in grids, pass `playing` only for the first visible tiles (a
   real-world app animates the first 24 tiles of its picker and shows the first frame elsewhere).

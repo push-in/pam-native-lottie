@@ -177,3 +177,27 @@ internal fun lottiePlayback(
 
 /** Estimated retained size of a parsed composition (the JSON text dominates). */
 internal fun lottieCompositionBytes(jsonLength: Int): Long = jsonLength.toLong() * 2 + 4_096
+
+/**
+ * Reads [input] as UTF-8, refusing more than [limit] bytes while they arrive and a read that is
+ * still going [timeoutMs] after it started: a response that sends a byte now and then never trips
+ * the connection's read timeout, which only counts silence.
+ */
+internal fun lottieReadBounded(
+    input: java.io.InputStream,
+    limit: Int,
+    timeoutMs: Long,
+    nanoTime: () -> Long = System::nanoTime,
+): String {
+    val output = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    val deadline = nanoTime() + timeoutMs * 1_000_000
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        output.write(buffer, 0, read)
+        if (output.size() > limit) throw IllegalStateException("Lottie JSON too large.")
+        if (nanoTime() - deadline > 0) throw IllegalStateException("Lottie download timed out.")
+    }
+    return output.toString(Charsets.UTF_8.name())
+}

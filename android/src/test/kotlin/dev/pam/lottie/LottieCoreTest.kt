@@ -124,4 +124,37 @@ class LottieCoreTest {
         assertEquals(LottiePlayback.FIRST_FRAME, lottiePlayback(true, null, attached = true, visible = true, animatorsEnabled = false, finished = false))
         assertEquals(LottiePlayback.PIN, lottiePlayback(true, 0.5f, attached = true, visible = true, animatorsEnabled = true, finished = false))
     }
+
+    @Test
+    fun boundedReadStopsAboveTheLimitWhileReading() {
+        var served = 0
+        // 3 MiB that are never held whole: the read stops after the limit
+        val input = object : java.io.InputStream() {
+            override fun read(): Int = if (served < 3 * 1024 * 1024) { served++; ' '.code } else -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (served >= 3 * 1024 * 1024) return -1
+                val n = minOf(len, 3 * 1024 * 1024 - served)
+                b.fill(' '.code.toByte(), off, off + n)
+                served += n
+                return n
+            }
+        }
+        val error = runCatching { lottieReadBounded(input, limit = 64 * 1024, timeoutMs = 30_000) }.exceptionOrNull()
+        assertEquals("Lottie JSON too large.", error?.message)
+        assertTrue("read $served bytes", served <= 64 * 1024 + 16 * 1024)
+        assertEquals("{}", lottieReadBounded("{}".byteInputStream(), limit = 2, timeoutMs = 30_000))
+    }
+
+    @Test
+    fun boundedReadStopsATricklingStreamAtTheTimeout() {
+        var now = 0L
+        // one byte per read, 100 ms apart on the clock, for ever
+        val input = object : java.io.InputStream() {
+            override fun read(): Int { now += 100_000_000; return ' '.code }
+            override fun read(b: ByteArray, off: Int, len: Int): Int { b[off] = read().toByte(); return 1 }
+        }
+        val error = runCatching { lottieReadBounded(input, limit = 2 * 1024 * 1024, timeoutMs = 30_000) { now } }.exceptionOrNull()
+        assertEquals("Lottie download timed out.", error?.message)
+        assertTrue("stopped at ${now / 1_000_000} ms", now in 30_000_000_000L..30_200_000_000L)
+    }
 }
