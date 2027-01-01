@@ -24,7 +24,7 @@
 
 - README: the PAM Native row of the requirements table shows the range of
   `pam-native.plugin.json`. It said 1.0.0 to < 2.0.0, so a project on an older core read that the
-  plugin was compatible and Composer and `pam` refused it (push-in/pam-team#147).
+  plugin was compatible and Composer and `pam` refused it.
 
 ## 0.1.1 - 2026-11-17
 
